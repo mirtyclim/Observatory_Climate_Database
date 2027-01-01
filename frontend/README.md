@@ -55,8 +55,8 @@ docker compose -f docker-compose.yml -f frontend/docker-compose.yml down
 
 ## Funciones disponibles
 
-- Fuentes, estaciones y variables con nombre canónico, código y unidad se obtienen de `GET /api/v1/observations/catalogs`; los filtros se adaptan a esos catálogos.
-- El filtro de variable es un menú desplegable y envía el código canónico exacto. Los filtros y el orden por fecha se conservan en la URL; el orden, la paginación y el total usan la consulta del servidor.
+- Fuentes, estaciones y variables con nombre canónico, código, unidad y disponibilidad por fuente/estación se obtienen de `GET /api/v1/observations/catalogs`; las opciones se limitan según la selección actual.
+- Fuentes, estaciones y variables admiten selección múltiple mediante menús buscables. La estación se identifica por el par fuente+código para no confundir códigos coincidentes. Los filtros y el orden por fecha se conservan en la URL mediante parámetros repetidos; orden, paginación y total usan la consulta del servidor.
 - Descarga CSV, Excel o JSON con los filtros activos, sin limitarse a la página visible. Se puede elegir formato **largo** (una fila por medición) o **ancho** (una columna por variable; unidades en encabezados y estado por variable).
 - El modo claro/oscuro se puede cambiar desde la barra superior. La preferencia queda guardada en este navegador; al primer ingreso se considera la preferencia del sistema.
 - Las fechas se muestran como `dd/mm/aaaa` sin convertirlas por zona horaria; los valores faltantes se muestran como “—”.

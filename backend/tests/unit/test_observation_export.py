@@ -76,13 +76,13 @@ def test_query_includes_all_periods_without_a_period_filter() -> None:
     assert "observations.period_kind =" not in str(statement)
 
 
-def test_variable_filter_matches_exact_canonical_code() -> None:
+def test_variable_filter_matches_exact_canonical_codes() -> None:
     for query in (list_public_observations, count_public_observations):
         session = Mock()
         session.execute.return_value.all.return_value = []
         session.scalar.return_value = 0
 
-        query(session, variable_code="daily_air_temperature_minimum")
+        query(session, variable_codes=("daily_air_temperature_minimum",))
 
         statement = (
             session.execute.call_args.args[0]
@@ -90,21 +90,49 @@ def test_variable_filter_matches_exact_canonical_code() -> None:
             else session.scalar.call_args.args[0]
         )
         compiled = statement.compile(dialect=postgresql.dialect())
-        assert "variables.code =" in str(compiled)
-        assert "daily_air_temperature_minimum" in compiled.params.values()
+        assert "variables.code IN" in str(compiled)
+        assert "daily_air_temperature_minimum" in repr(compiled.params)
 
 
 def test_variable_filter_does_not_fall_back_to_partial_matches() -> None:
     session = Mock()
     session.execute.return_value.all.return_value = []
 
-    list_public_observations(session, variable_code="temperatura")
+    list_public_observations(session, variable_codes=("temperatura",))
 
     compiled = session.execute.call_args.args[0].compile(
         dialect=postgresql.dialect()
     )
     assert "ILIKE" not in str(compiled)
-    assert "temperatura" in compiled.params.values()
+    assert "temperatura" in repr(compiled.params)
+
+
+def test_multiple_station_filters_keep_source_and_station_pairs_together() -> None:
+    session = Mock()
+    session.execute.return_value.all.return_value = []
+
+    list_public_observations(
+        session,
+        source_codes=("ledesma", "inta"),
+        station_keys=(("ledesma", "1101"), ("inta", "1101")),
+        variable_codes=("daily_precipitation", "daily_air_temperature_minimum"),
+    )
+
+    compiled = session.execute.call_args.args[0].compile(
+        dialect=postgresql.dialect()
+    )
+    sql = str(compiled)
+    assert "data_sources.code IN" in sql
+    assert "OR" in sql
+    assert "variables.code IN" in sql
+    for expected in (
+        "ledesma",
+        "inta",
+        "1101",
+        "daily_precipitation",
+        "daily_air_temperature_minimum",
+    ):
+        assert expected in repr(compiled.params)
 
 
 def test_exact_date_cannot_be_combined_with_date_range() -> None:
@@ -341,8 +369,8 @@ def test_wide_export_rejects_duplicate_variable_in_same_group(monkeypatch) -> No
 def test_download_filename_includes_filters_and_sanitizes_values() -> None:
     filename = _download_filename(
         ObservationFilters(
-            source_code="Ledesma",
-            variable_code="precipitation/../../evil",
+            source_codes=("Ledesma",),
+            variable_codes=("precipitation/../../evil",),
             start_date=date(2026, 5, 1),
             end_date=date(2026, 5, 31),
         ),

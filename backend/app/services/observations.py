@@ -19,9 +19,10 @@ from app.schemas.observations import ObservationResponse
 
 @dataclass(frozen=True)
 class ObservationFilters:
-    source_code: str | None = None
+    source_codes: tuple[str, ...] = ()
     site_code: str | None = None
-    variable_code: str | None = None
+    station_keys: tuple[tuple[str, str], ...] = ()
+    variable_codes: tuple[str, ...] = ()
     observation_date: date | None = None
     start_date: date | None = None
     end_date: date | None = None
@@ -61,9 +62,10 @@ def _validate_filters(filters: ObservationFilters) -> None:
 
 def _repository_filters(filters: ObservationFilters) -> ObservationQueryFilters:
     return {
-        "source_code": filters.source_code,
+        "source_codes": filters.source_codes,
         "site_code": filters.site_code,
-        "variable_code": filters.variable_code,
+        "station_keys": filters.station_keys,
+        "variable_codes": filters.variable_codes,
         "observation_date": filters.observation_date,
         "start_date": filters.start_date,
         "end_date": filters.end_date,

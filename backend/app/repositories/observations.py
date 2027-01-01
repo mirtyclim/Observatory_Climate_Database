@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal, TypedDict
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.observations import DataSource, Observation, SourceDocument, Variable
@@ -10,18 +10,20 @@ ObservationRow = tuple[Observation, DataSource, Variable, SourceDocument]
 
 
 class ObservationQueryFilters(TypedDict):
-    source_code: str | None
+    source_codes: tuple[str, ...]
     site_code: str | None
-    variable_code: str | None
+    station_keys: tuple[tuple[str, str], ...]
+    variable_codes: tuple[str, ...]
     observation_date: date | None
     start_date: date | None
     end_date: date | None
 
 
 def _public_observation_query(
-    source_code: str | None,
+    source_codes: tuple[str, ...],
     site_code: str | None,
-    variable_code: str | None,
+    station_keys: tuple[tuple[str, str], ...],
+    variable_codes: tuple[str, ...],
     observation_date: date | None,
     start_date: date | None,
     end_date: date | None,
@@ -37,12 +39,24 @@ def _public_observation_query(
             Observation.observation_date.is_not(None),
         )
     )
-    if source_code:
-        statement = statement.where(DataSource.code == source_code)
+    if source_codes:
+        statement = statement.where(DataSource.code.in_(source_codes))
     if site_code:
         statement = statement.where(Observation.source_site_code == site_code)
-    if variable_code and variable_code.strip():
-        statement = statement.where(Variable.code == variable_code.strip())
+    if station_keys:
+        statement = statement.where(
+            or_(
+                *(
+                    and_(
+                        DataSource.code == source_code,
+                        Observation.source_site_code == station_code,
+                    )
+                    for source_code, station_code in station_keys
+                )
+            )
+        )
+    if variable_codes:
+        statement = statement.where(Variable.code.in_(variable_codes))
     if observation_date:
         statement = statement.where(Observation.observation_date == observation_date)
     if start_date:
@@ -55,9 +69,10 @@ def _public_observation_query(
 def list_public_observations(
     session: Session,
     *,
-    source_code: str | None = None,
+    source_codes: tuple[str, ...] = (),
     site_code: str | None = None,
-    variable_code: str | None = None,
+    station_keys: tuple[tuple[str, str], ...] = (),
+    variable_codes: tuple[str, ...] = (),
     observation_date: date | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
@@ -71,9 +86,10 @@ def list_public_observations(
         else Observation.observation_date.desc()
     )
     statement = _public_observation_query(
-        source_code,
+        source_codes,
         site_code,
-        variable_code,
+        station_keys,
+        variable_codes,
         observation_date,
         start_date,
         end_date,
@@ -93,9 +109,10 @@ def list_public_observations(
 def count_public_observations(
     session: Session,
     *,
-    source_code: str | None = None,
+    source_codes: tuple[str, ...] = (),
     site_code: str | None = None,
-    variable_code: str | None = None,
+    station_keys: tuple[tuple[str, str], ...] = (),
+    variable_codes: tuple[str, ...] = (),
     observation_date: date | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
@@ -111,12 +128,24 @@ def count_public_observations(
             Observation.observation_date.is_not(None),
         )
     )
-    if source_code:
-        statement = statement.where(DataSource.code == source_code)
+    if source_codes:
+        statement = statement.where(DataSource.code.in_(source_codes))
     if site_code:
         statement = statement.where(Observation.source_site_code == site_code)
-    if variable_code and variable_code.strip():
-        statement = statement.where(Variable.code == variable_code.strip())
+    if station_keys:
+        statement = statement.where(
+            or_(
+                *(
+                    and_(
+                        DataSource.code == source_code,
+                        Observation.source_site_code == station_code,
+                    )
+                    for source_code, station_code in station_keys
+                )
+            )
+        )
+    if variable_codes:
+        statement = statement.where(Variable.code.in_(variable_codes))
     if observation_date:
         statement = statement.where(Observation.observation_date == observation_date)
     if start_date:
@@ -170,10 +199,11 @@ def list_public_stations(
 
 def list_public_variables(
     session: Session,
-) -> list[tuple[str, str, str, str]]:
+) -> list[tuple[str, str, str, str, str | None]]:
     statement = (
         select(
             DataSource.code,
+            Observation.source_site_code,
             Variable.code,
             Variable.name,
             Variable.canonical_unit,
@@ -186,9 +216,14 @@ def list_public_variables(
             Observation.observation_date.is_not(None),
         )
         .distinct()
-        .order_by(DataSource.code, Variable.name, Variable.code)
+        .order_by(
+            Variable.name,
+            Variable.code,
+            DataSource.code,
+            Observation.source_site_code,
+        )
     )
     return [
-        (source_code, code, name, unit)
-        for source_code, code, name, unit in session.execute(statement).all()
+        (source_code, site_code, code, name, unit)
+        for source_code, site_code, code, name, unit in session.execute(statement).all()
     ]

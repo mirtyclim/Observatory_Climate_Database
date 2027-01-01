@@ -1,36 +1,61 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ObservationCatalogs } from "../api/client";
 import { FilterPanel } from "./FilterPanel";
 
+afterEach(cleanup);
+
 const catalogs: ObservationCatalogs = {
-  sources: [{ code: "ledesma", name: "Ledesma" }],
+  sources: [
+    { code: "ledesma", name: "Ledesma" },
+    { code: "inta", name: "INTA" },
+  ],
   stations: [
     {
       source_code: "ledesma",
       site_code: "1101",
       site_name: "San Antonio",
     },
+    {
+      source_code: "ledesma",
+      site_code: "1102",
+      site_name: "El Pongo",
+    },
+    {
+      source_code: "inta",
+      site_code: "1101",
+      site_name: "Campo Norte",
+    },
   ],
   variables: [
     {
-      source_code: "ledesma",
       code: "daily_air_temperature_maximum",
       name: "Temperatura máxima diaria",
       unit: "degC",
+      availability: [{ source_code: "ledesma", site_code: "1101" }],
     },
     {
-      source_code: "ledesma",
       code: "daily_precipitation",
       name: "Precipitación diaria",
       unit: "mm",
+      availability: [
+        { source_code: "ledesma", site_code: "1101" },
+        { source_code: "ledesma", site_code: "1102" },
+        { source_code: "inta", site_code: "1101" },
+      ],
+    },
+    {
+      code: "daily_soil_moisture",
+      name: "Humedad del suelo diaria",
+      unit: "%",
+      availability: [{ source_code: "inta", site_code: "1101" }],
     },
   ],
 };
 
 describe("observation filters", () => {
-  it("selects source, station, and a canonical variable from the API catalog", async () => {
+  it("selects multiple source-scoped stations and canonical variables", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn();
 
@@ -45,25 +70,66 @@ describe("observation filters", () => {
       />,
     );
 
-    await user.selectOptions(screen.getByLabelText("Fuente (código)"), "ledesma");
-    await user.selectOptions(
-      screen.getByLabelText("Estación"),
-      JSON.stringify(["ledesma", "1101"]),
+    await user.click(screen.getByText("Todas las fuentes"));
+    await user.click(screen.getByRole("checkbox", { name: "Ledesma (ledesma)" }));
+    await user.click(screen.getByRole("checkbox", { name: "INTA (inta)" }));
+
+    await user.click(screen.getByText("Todas las estaciones"));
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "San Antonio (1101) — Ledesma",
+      }),
     );
-    const variableSelect = screen.getByLabelText("Variable");
-    expect(
-      screen.getByRole("option", { name: "Temperatura máxima diaria (degC)" }),
-    ).toBeInTheDocument();
-    await user.selectOptions(
-      variableSelect,
-      "daily_air_temperature_maximum",
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Campo Norte (1101) — INTA",
+      }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+
+    await user.click(screen.getByText("Todas las variables"));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Temperatura máxima diaria (degC)" }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: "Humedad del suelo diaria (%)" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Aplicar filtros" }));
 
     expect(onApply).toHaveBeenCalledWith({
-      source: "ledesma",
-      site_code: "1101",
-      variable: "daily_air_temperature_maximum",
+      sources: ["ledesma", "inta"],
+      stations: [
+        JSON.stringify(["ledesma", "1101"]),
+        JSON.stringify(["inta", "1101"]),
+      ],
+      variables: ["daily_air_temperature_maximum", "daily_soil_moisture"],
     });
+  });
+
+  it("shows only variables available to the selected station", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <FilterPanel
+        filters={{
+          stations: [JSON.stringify(["inta", "1101"])],
+        }}
+        catalogs={catalogs}
+        catalogsLoading={false}
+        onRetryCatalogs={vi.fn()}
+        onApply={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByText("Todas las variables"));
+
+    expect(
+      screen.getByRole("checkbox", { name: "Humedad del suelo diaria (%)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Temperatura máxima diaria (degC)",
+      }),
+    ).not.toBeInTheDocument();
   });
 });

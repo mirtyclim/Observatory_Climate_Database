@@ -13,8 +13,11 @@ import {
   fetchObservationCatalogs,
   fetchObservations,
   type Observation,
+  type VariableOption,
 } from "../api/client";
 import {
+  decodeStationIdentity,
+  encodeStationIdentity,
   filtersToSearchParams,
   readDateOrder,
   readFilters,
@@ -36,16 +39,44 @@ function displayValue(value: number | null): string {
     : new Intl.NumberFormat("es-AR", { maximumFractionDigits: 4 }).format(value);
 }
 
-function filterLabel(key: keyof ObservationFilters, value: string): string {
-  const labels: Record<keyof ObservationFilters, string> = {
-    source: "Fuente",
+function filterLabel(
+  key: "site_code" | "date" | "start_date" | "end_date",
+  value: string,
+): string {
+  const labels = {
     site_code: "Estación",
-    variable: "Variable",
     date: "Fecha",
     start_date: "Desde",
     end_date: "Hasta",
   };
   return `${labels[key]}: ${value}`;
+}
+
+function variableMatchesScope(
+  variable: VariableOption,
+  filters: ObservationFilters,
+): boolean {
+  const sourceCodes = filters.sources ?? [];
+  const stations = new Set(filters.stations ?? []);
+  return variable.availability.some((availability) => {
+    const matchesSource =
+      sourceCodes.length === 0 || sourceCodes.includes(availability.source_code);
+    const matchesStation =
+      stations.size === 0 ||
+      (availability.site_code !== null &&
+        stations.has(
+          encodeStationIdentity({
+            source_code: availability.source_code,
+            site_code: availability.site_code,
+          }),
+        ));
+    return matchesSource && matchesStation;
+  });
+}
+
+function compactSelection(labels: string[]): string {
+  if (labels.length <= 2) return labels.join(", ");
+  return `${labels[0]}, ${labels[1]} y ${labels.length - 2} más`;
 }
 
 function permissionMessage(error: unknown): string | undefined {
@@ -94,33 +125,47 @@ export function DataPage() {
   });
 
   useEffect(() => {
-    const requestedVariable = filters.variable;
-    const availableVariables = catalogsQuery.data?.variables.filter(
-      (variable) =>
-        !filters.source || variable.source_code === filters.source,
+    const requestedVariables = filters.variables ?? [];
+    const availableVariables = catalogsQuery.data?.variables.filter((variable) =>
+      variableMatchesScope(variable, filters),
     );
-    if (!requestedVariable || !availableVariables) return;
-    if (availableVariables.some((item) => item.code === requestedVariable)) {
+    if (!requestedVariables.length || !availableVariables) return;
+
+    const normalizedCodes: string[] = [];
+    let hasInvalidSelection = false;
+    for (const requested of requestedVariables) {
+      const normalized = requested.toLocaleLowerCase("es-AR");
+      const matches = availableVariables.filter(
+        (item) =>
+          item.code.toLocaleLowerCase("es-AR") === normalized ||
+          item.name.toLocaleLowerCase("es-AR").includes(normalized) ||
+          item.code.toLocaleLowerCase("es-AR").includes(normalized),
+      );
+      if (matches.length === 1) normalizedCodes.push(matches[0].code);
+      else hasInvalidSelection = true;
+    }
+    const uniqueCodes = [...new Set(normalizedCodes)];
+    if (
+      !hasInvalidSelection &&
+      uniqueCodes.length === requestedVariables.length &&
+      uniqueCodes.every((code, index) => code === requestedVariables[index])
+    ) {
       return;
     }
 
-    const normalized = requestedVariable.toLocaleLowerCase("es-AR");
-    const matches = availableVariables.filter(
-      (item) =>
-        item.code.toLocaleLowerCase("es-AR") === normalized ||
-        item.name.toLocaleLowerCase("es-AR").includes(normalized) ||
-        item.code.toLocaleLowerCase("es-AR").includes(normalized),
-    );
     const next = { ...filters };
-    if (matches.length === 1) {
-      next.variable = matches[0].code;
+    if (uniqueCodes.length) {
+      next.variables = uniqueCodes;
+    } else {
+      delete next.variables;
+    }
+    if (hasInvalidSelection) {
       setCatalogNotice(
-        "Se actualizó el filtro de variable al código canónico disponible.",
+        "Se quitaron variables que no se pudieron identificar de forma única en el catálogo disponible.",
       );
     } else {
-      delete next.variable;
       setCatalogNotice(
-        "El filtro de variable de este enlace ya no es válido. Elegí una variable del catálogo.",
+        "Se actualizaron los filtros de variables al código canónico disponible.",
       );
     }
     setSearchParams(filtersToSearchParams(next, undefined, dateOrder));
@@ -260,6 +305,56 @@ export function DataPage() {
   }
 
   const accessMessage = permissionMessage(observationsQuery.error);
+  const activeFilters: Array<{
+    key: keyof ObservationFilters;
+    label: string;
+  }> = [];
+  if (filters.sources?.length) {
+    const labels = filters.sources.map(
+      (code) =>
+        catalogsQuery.data?.sources.find((source) => source.code === code)
+          ?.name ?? code,
+    );
+    activeFilters.push({
+      key: "sources",
+      label: `Fuentes: ${compactSelection(labels)}`,
+    });
+  }
+  if (filters.stations?.length) {
+    const labels = filters.stations.map((encoded) => {
+      const identity = decodeStationIdentity(encoded);
+      if (!identity) return encoded;
+      const station = catalogsQuery.data?.stations.find(
+        (item) =>
+          item.source_code === identity.source_code &&
+          item.site_code === identity.site_code,
+      );
+      const sourceName =
+        catalogsQuery.data?.sources.find(
+          (item) => item.code === identity.source_code,
+        )?.name ?? identity.source_code;
+      return `${station?.site_name || identity.site_code} — ${sourceName}`;
+    });
+    activeFilters.push({
+      key: "stations",
+      label: `Estaciones: ${compactSelection(labels)}`,
+    });
+  }
+  if (filters.variables?.length) {
+    const labels = filters.variables.map(
+      (code) =>
+        catalogsQuery.data?.variables.find((item) => item.code === code)?.name ??
+        code,
+    );
+    activeFilters.push({
+      key: "variables",
+      label: `Variables: ${compactSelection(labels)}`,
+    });
+  }
+  for (const key of ["site_code", "date", "start_date", "end_date"] as const) {
+    const value = filters[key];
+    if (value) activeFilters.push({ key, label: filterLabel(key, value) });
+  }
 
   return (
     <main className="page-shell">
@@ -317,19 +412,19 @@ export function DataPage() {
             </p>
           </div>
           <div className="active-filters" aria-label="Filtros activos">
-            {Object.entries(filters).map(([key, value]) => (
+            {activeFilters.map(({ key, label }) => (
               <button
                 className="filter-chip"
                 key={key}
                 type="button"
                 onClick={() => {
                   const next = { ...filters };
-                  delete next[key as keyof ObservationFilters];
+                  delete next[key];
                   applyFilters(next);
                 }}
-                aria-label={`Quitar filtro ${filterLabel(key as keyof ObservationFilters, value)}`}
+                aria-label={`Quitar filtro ${label}`}
               >
-                {filterLabel(key as keyof ObservationFilters, value)} <span>×</span>
+                {label} <span>×</span>
               </button>
             ))}
           </div>

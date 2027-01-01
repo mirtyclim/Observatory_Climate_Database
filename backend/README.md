@@ -47,15 +47,16 @@ La API queda en <http://127.0.0.1:8000/docs>. El `.env` de la raíz debe usar lo
 
 Filtros disponibles:
 
-- `source`: código de fuente, por ejemplo `ledesma`.
-- `site_code`: código de estación informado por el organismo, por ejemplo `1101`.
-- `variable`: código canónico exacto disponible en el catálogo, por ejemplo `daily_air_temperature_minimum`.
+- `source`: código de fuente, por ejemplo `ledesma`; se puede repetir para filtrar varias fuentes.
+- `station`: identidad de estación como par JSON `[código_fuente, código_estación]`, por ejemplo `["ledesma","1101"]`; se puede repetir. Esto evita confundir códigos de estación iguales en organismos distintos.
+- `site_code`: código de estación informado por el organismo, por ejemplo `1101`; se mantiene por compatibilidad con enlaces antiguos. Los clientes nuevos deben usar `station` para identificar el par fuente/estación.
+- `variable`: código canónico exacto disponible en el catálogo, por ejemplo `daily_air_temperature_minimum`; se puede repetir para seleccionar varias variables.
 - `date`: fecha exacta en ISO `AAAA-MM-DD`, excluyente con el rango.
 - `start_date` y `end_date`: límites inclusivos en ISO `AAAA-MM-DD`.
 
 No se filtra por `period_kind`: las observaciones diarias y las de otros períodos permanecen disponibles. La respuesta incluye `X-Total-Count`, que cuenta todos los registros coincidentes antes de paginar.
 
-`GET /api/v1/observations/catalogs` ofrece fuentes, estaciones y variables con observaciones normalizadas disponibles. Cada variable incluye fuente, código canónico, nombre y unidad; estos datos alimentan los selectores del frontend, que no mantiene listas fijas.
+`GET /api/v1/observations/catalogs` ofrece fuentes, estaciones y variables con observaciones normalizadas disponibles. Cada variable incluye su código canónico, nombre, unidad y la lista de pares fuente/estación donde existe; el frontend usa esta disponibilidad para limitar las opciones según los filtros seleccionados.
 
 Los endpoints `/api/v1/observations/export.csv`, `/export.xlsx` y `/export.json` aceptan los mismos filtros que la consulta y agregan `layout=long|wide` (predeterminado: `long`). La descarga incluye todos los registros coincidentes, no solo la página visible.
 
@@ -103,6 +104,36 @@ Las extensiones PostGIS se activan al inicializar un volumen vacío mediante `sc
 ```powershell
 docker compose exec db psql -U postgres -d observatorio_climatico -c "CREATE EXTENSION IF NOT EXISTS postgis;"
 ```
+
+### Persistencia local y preparación para producción
+
+Alembic versiona **la estructura** de la base (tablas, columnas e índices); no guarda ni transfiere las observaciones. En el Compose local, PostgreSQL persiste en el volumen `observatorio_postgres_data`. `docker compose down` detiene los contenedores sin borrar ese volumen; `docker compose down -v` sí lo elimina. La carpeta `storage/` también queda en el equipo, montada aparte para los PDF originales y procesados; la base guarda sus referencias, no el contenido de esos archivos. Tanto el volumen como `storage/` y los PDF de entrada están fuera de Git.
+
+Antes de cambiar de equipo o preparar un despliegue, conservá una copia protegida de **la base PostgreSQL y `storage/`**, además de los PDF originales. Guardá los respaldos fuera del repositorio, con acceso restringido, y probá restaurarlos en una instancia aislada. Un backup solo de PostgreSQL no incluye los bytes de los documentos.
+
+Ejemplo de backup local en PowerShell (desde la raíz del repositorio):
+
+```powershell
+$backup = Join-Path $env:USERPROFILE ("clima-backups\" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+New-Item -ItemType Directory -Force $backup | Out-Null
+docker compose exec -T db pg_dump -U postgres -d observatorio_climatico -Fc -f /tmp/jujuy-dev.dump
+docker cp observatorio-climatico-postgres:/tmp/jujuy-dev.dump "$backup\jujuy-dev.dump"
+docker compose exec -T db rm -f /tmp/jujuy-dev.dump
+Copy-Item -LiteralPath .\storage -Destination $backup -Recurse
+Copy-Item -LiteralPath .\backend\notebook\name_norm\files -Destination "$backup\original-pdfs" -Recurse
+```
+
+El backup contiene datos privados: protegé la carpeta de destino y no la subas a Git, Drive público ni servicios sin autorización. No se creó un backup automáticamente.
+
+Flujo recomendado para una futura producción:
+
+1. Confirmar qué datos se pueden publicar y añadir autenticación/autorización en el backend. La API actual no tiene esos controles; no exponer los registros privados.
+2. Preparar una base PostgreSQL/PostGIS de producción con credenciales independientes, almacenamiento persistente y backups automáticos.
+3. Elegir **una** vía para transferir los datos: restaurar el dump completo en una base destino vacía y compatible, o desplegar el esquema y volver a ingerir los PDF originales con el adaptador. En el segundo caso las migraciones crean el esquema; no cargan los datos.
+4. Si se restaura el dump, copiar `storage/` por separado y conservar las rutas guardadas en `documents`. Si se reingieren los PDF, validar que el proceso finalice sin errores y que cada documento quede almacenado.
+5. Verificar `alembic current` frente a `alembic heads`, conteos, documentos, filtros y exportaciones; probar la restauración en un entorno aislado antes del corte definitivo.
+
+Agregar una variable normalmente requiere definir su código, unidad/dimensión y alias del organismo para que el adaptador la normalice; el esquema común ya contempla variables y alias. Incorporar coordenadas requiere primero definir cómo se representa una estación compartida entre fuentes y luego una migración Alembic compatible (por ejemplo, campos opcionales o una entidad de estaciones). Los cambios aditivos y probados sobre una copia no deberían romper los datos existentes; cualquier cambio de esquema debe incluir migración y respaldo previo.
 
 ## Pruebas
 

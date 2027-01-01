@@ -33,10 +33,17 @@ def test_observation_endpoints_document_filters_without_period_kind(
     parameter_by_name = {parameter["name"]: parameter for parameter in list_parameters}
     assert parameter_by_name["limit"]["description"]
     assert parameter_by_name["offset"]["description"]
-    assert (
-        "código canónico exacto"
-        in parameter_by_name["variable"]["description"].casefold()
-    )
+    assert "código canónico exacto" in parameter_by_name["variable"][
+        "description"
+    ].casefold()
+    assert "se puede repetir" in parameter_by_name["source"]["description"].casefold()
+    assert "se puede repetir" in parameter_by_name["station"]["description"].casefold()
+    assert "se puede repetir" in parameter_by_name["variable"]["description"].casefold()
+    for name in ("source", "station", "variable"):
+        schema = parameter_by_name[name]["schema"]
+        assert schema.get("type") == "array" or any(
+            variant.get("type") == "array" for variant in schema.get("anyOf", [])
+        )
     date_order = parameter_by_name["date_order"]
     assert date_order["schema"]["enum"] == ["asc", "desc"]
     assert date_order["schema"]["default"] == "desc"

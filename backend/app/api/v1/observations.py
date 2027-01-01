@@ -1,4 +1,5 @@
 from datetime import date
+import json
 import re
 from typing import Annotated, Literal
 
@@ -15,6 +16,7 @@ from app.schemas.catalogs import (
     ObservationCatalogsResponse,
     SourceOption,
     StationOption,
+    VariableAvailability,
     VariableOption,
 )
 from app.schemas.observations import ObservationResponse
@@ -32,8 +34,13 @@ router = APIRouter()
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 SourceFilter = Annotated[
-    str | None,
-    Query(description="Código de la fuente. Texto, por ejemplo: ledesma."),
+    list[str] | None,
+    Query(
+        description=(
+            "Código de fuente, por ejemplo: ledesma. Se puede repetir para "
+            "seleccionar varias fuentes."
+        )
+    ),
 ]
 SiteCodeFilter = Annotated[
     str | None,
@@ -44,11 +51,22 @@ SiteCodeFilter = Annotated[
     ),
 ]
 VariableFilter = Annotated[
-    str | None,
+    list[str] | None,
     Query(
         description=(
             "Código canónico exacto seleccionado del catálogo de variables. "
-            "Texto, por ejemplo: daily_air_temperature_minimum."
+            "Por ejemplo: daily_air_temperature_minimum. Se puede repetir para "
+            "seleccionar varias variables."
+        )
+    ),
+]
+StationFilter = Annotated[
+    list[str] | None,
+    Query(
+        description=(
+            "Identidad de estación como un par JSON [código_fuente, código_estación], "
+            "por ejemplo: [\"ledesma\",\"1101\"]. Se puede repetir para seleccionar "
+            "estaciones de distintas fuentes sin confundir códigos coincidentes."
         )
     ),
 ]
@@ -101,17 +119,52 @@ EndDateFilter = Annotated[
 
 
 def _filters(
-    source: str | None,
+    source: list[str] | None,
     site_code: str | None,
-    variable: str | None,
+    stations: list[str] | None,
+    variable: list[str] | None,
     observation_date: date | None,
     start_date: date | None,
     end_date: date | None,
 ) -> ObservationFilters:
+    station_keys: list[tuple[str, str]] = []
+    for station in stations or []:
+        try:
+            parsed = json.loads(station)
+        except json.JSONDecodeError as error:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Cada parámetro station debe ser un par JSON "
+                    "[código_fuente, código_estación]."
+                ),
+            ) from error
+        if (
+            not isinstance(parsed, list)
+            or len(parsed) != 2
+            or not all(isinstance(value, str) and value.strip() for value in parsed)
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Cada parámetro station debe ser un par JSON "
+                    "[código_fuente, código_estación]."
+                ),
+            )
+        station_keys.append((parsed[0].strip(), parsed[1].strip()))
+
+    def normalized_codes(values: list[str] | None) -> tuple[str, ...]:
+        return tuple(
+            dict.fromkeys(
+                value.strip() for value in values or [] if value.strip()
+            )
+        )
+
     return ObservationFilters(
-        source_code=source,
-        site_code=site_code,
-        variable_code=variable,
+        source_codes=normalized_codes(source),
+        site_code=site_code.strip() if site_code and site_code.strip() else None,
+        station_keys=tuple(dict.fromkeys(station_keys)),
+        variable_codes=normalized_codes(variable),
         observation_date=observation_date,
         start_date=start_date,
         end_date=end_date,
@@ -128,15 +181,30 @@ def _download_filename(
     layout: Literal["long", "wide"] = "long",
 ) -> str:
     parts = ["observaciones"]
-    for label, value in (
-        ("fuente", filters.source_code),
-        ("sitio", filters.site_code),
-        ("variable", filters.variable_code),
+    for label, values in (
+        ("fuente", filters.source_codes),
+        ("variable", filters.variable_codes),
     ):
-        if value:
-            safe_value = re.sub(r"[^A-Za-z0-9_-]+", "_", value).strip("_-")
+        if len(values) == 1:
+            safe_value = re.sub(r"[^A-Za-z0-9_-]+", "_", values[0]).strip("_-")
             if safe_value:
                 parts.append(f"{label}_{safe_value[:48]}")
+        elif values:
+            parts.append(f"{label}s_{len(values)}")
+
+    if len(filters.station_keys) == 1:
+        source_code, site_code = filters.station_keys[0]
+        safe_value = re.sub(
+            r"[^A-Za-z0-9_-]+", "_", f"{source_code}_{site_code}"
+        ).strip("_-")
+        if safe_value:
+            parts.append(f"sitio_{safe_value[:48]}")
+    elif filters.station_keys:
+        parts.append(f"sitios_{len(filters.station_keys)}")
+    elif filters.site_code:
+        safe_value = re.sub(r"[^A-Za-z0-9_-]+", "_", filters.site_code).strip("_-")
+        if safe_value:
+            parts.append(f"sitio_{safe_value[:48]}")
 
     if filters.observation_date:
         parts.append(filters.observation_date.isoformat())
@@ -170,22 +238,36 @@ def list_observation_catalogs(
             )
             for source_code, site_code, site_name in list_public_stations(session)
         ],
-        variables=[
-            VariableOption(
-                source_code=source_code,
-                code=code,
-                name=name,
-                unit=unit,
-            )
-            for source_code, code, name, unit in list_public_variables(session)
-        ],
+        variables=_variable_options(list_public_variables(session)),
     )
+
+
+def _variable_options(
+    rows: list[tuple[str, str, str, str, str | None]],
+) -> list[VariableOption]:
+    grouped: dict[str, tuple[str, str, list[VariableAvailability]]] = {}
+    for source_code, site_code, code, name, unit in rows:
+        if code not in grouped:
+            grouped[code] = (name, unit, [])
+        grouped[code][2].append(
+            VariableAvailability(source_code=source_code, site_code=site_code)
+        )
+    return [
+        VariableOption(
+            code=code,
+            name=name,
+            unit=unit,
+            availability=availability,
+        )
+        for code, (name, unit, availability) in grouped.items()
+    ]
 
 
 @router.get("/export.csv")
 def download_observations_csv(
     source: SourceFilter = None,
     site_code: SiteCodeFilter = None,
+    station: StationFilter = None,
     variable: VariableFilter = None,
     date: ExactDateFilter = None,
     start_date: StartDateFilter = None,
@@ -193,7 +275,7 @@ def download_observations_csv(
     layout: ExportLayout = "long",
     session: Session = Depends(get_db),
 ) -> Response:
-    filters = _filters(source, site_code, variable, date, start_date, end_date)
+    filters = _filters(source, site_code, station, variable, date, start_date, end_date)
     try:
         content = export_observations_csv(session, filters, layout)
     except InvalidObservationFilters as error:
@@ -211,6 +293,7 @@ def download_observations_csv(
 def download_observations_json(
     source: SourceFilter = None,
     site_code: SiteCodeFilter = None,
+    station: StationFilter = None,
     variable: VariableFilter = None,
     date: ExactDateFilter = None,
     start_date: StartDateFilter = None,
@@ -218,7 +301,7 @@ def download_observations_json(
     layout: ExportLayout = "long",
     session: Session = Depends(get_db),
 ) -> Response:
-    filters = _filters(source, site_code, variable, date, start_date, end_date)
+    filters = _filters(source, site_code, station, variable, date, start_date, end_date)
     try:
         content = export_observations_json(session, filters, layout)
     except InvalidObservationFilters as error:
@@ -236,6 +319,7 @@ def download_observations_json(
 def download_observations_xlsx(
     source: SourceFilter = None,
     site_code: SiteCodeFilter = None,
+    station: StationFilter = None,
     variable: VariableFilter = None,
     date: ExactDateFilter = None,
     start_date: StartDateFilter = None,
@@ -243,7 +327,7 @@ def download_observations_xlsx(
     layout: ExportLayout = "long",
     session: Session = Depends(get_db),
 ) -> Response:
-    filters = _filters(source, site_code, variable, date, start_date, end_date)
+    filters = _filters(source, site_code, station, variable, date, start_date, end_date)
     try:
         content = export_observations_xlsx(session, filters, layout)
     except InvalidObservationFilters as error:
@@ -262,6 +346,7 @@ def list_observations(
     response: Response,
     source: SourceFilter = None,
     site_code: SiteCodeFilter = None,
+    station: StationFilter = None,
     variable: VariableFilter = None,
     date: ExactDateFilter = None,
     start_date: StartDateFilter = None,
@@ -296,6 +381,7 @@ def list_observations(
             _filters(
                 source,
                 site_code,
+                station,
                 variable,
                 date,
                 start_date,

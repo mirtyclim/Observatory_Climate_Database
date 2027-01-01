@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import type { ObservationCatalogs, VariableOption } from "../api/client";
-import type { ObservationFilters } from "../api/filters";
+import {
+  decodeStationIdentity,
+  encodeStationIdentity,
+  type ObservationFilters,
+} from "../api/filters";
+import { MultiSelect, type MultiSelectOption } from "./MultiSelect";
 
 interface FilterPanelProps {
   filters: ObservationFilters;
@@ -34,12 +39,18 @@ export function FilterPanel({
   onClear,
 }: FilterPanelProps) {
   const [draft, setDraft] = useState(filters);
+  const [openSelect, setOpenSelect] = useState<
+    "sources" | "stations" | "variables" | null
+  >(null);
 
   useEffect(() => {
     setDraft(filters);
   }, [filters]);
 
-  function setValue(key: keyof ObservationFilters, value: string) {
+  function setDateValue(
+    key: "date" | "start_date" | "end_date",
+    value: string,
+  ) {
     setDraft((current) => {
       const next = { ...current };
       if (value) next[key] = value;
@@ -48,15 +59,112 @@ export function FilterPanel({
     });
   }
 
-  const variablesByCode = new Map<string, VariableOption>();
-  for (const variable of catalogs?.variables ?? []) {
-    if (!draft.source || variable.source_code === draft.source) {
-      variablesByCode.set(variable.code, variable);
-    }
+  function variableIsAvailable(
+    variable: VariableOption,
+    sources: string[],
+    stations: string[],
+  ): boolean {
+    const selectedStations = new Set(stations);
+    return variable.availability.some((availability) => {
+      const sourceMatches =
+        sources.length === 0 || sources.includes(availability.source_code);
+      const stationMatches =
+        stations.length === 0 ||
+        (availability.site_code !== null &&
+          selectedStations.has(
+            encodeStationIdentity({
+              source_code: availability.source_code,
+              site_code: availability.site_code,
+            }),
+          ));
+      return sourceMatches && stationMatches;
+    });
+  }
+
+  const selectedSources = draft.sources ?? [];
+  const selectedStations = draft.stations ?? [];
+  const availableVariables = (catalogs?.variables ?? [])
+    .filter((variable) =>
+      variableIsAvailable(variable, selectedSources, selectedStations),
+    )
+    .sort((left, right) => left.name.localeCompare(right.name, "es"));
+  const sourceOptions: MultiSelectOption[] = (catalogs?.sources ?? []).map(
+    (source) => ({
+      value: source.code,
+      label: `${source.name} (${source.code})`,
+    }),
+  );
+  const stationOptions: MultiSelectOption[] = (catalogs?.stations ?? [])
+    .filter(
+      (station) =>
+        selectedSources.length === 0 ||
+        selectedSources.includes(station.source_code),
+    )
+    .map((station) => ({
+      value: encodeStationIdentity(station),
+      label: `${
+        station.site_name || station.site_code
+      } (${station.site_code}) — ${
+        catalogs?.sources.find((source) => source.code === station.source_code)
+          ?.name ?? station.source_code
+      }`,
+    }));
+  const variableOptions: MultiSelectOption[] = availableVariables.map(
+    (variable) => ({
+      value: variable.code,
+      label: `${variable.name} (${variable.unit})`,
+    }),
+  );
+
+  function updateSources(sources: string[]) {
+    setDraft((current) => {
+      const stations = (current.stations ?? []).filter((value) => {
+        const station = decodeStationIdentity(value);
+        return (
+          station !== undefined &&
+          (sources.length === 0 || sources.includes(station.source_code))
+        );
+      });
+      const variables = (current.variables ?? []).filter((code) => {
+        const variable = catalogs?.variables.find((item) => item.code === code);
+        return (
+          variable !== undefined &&
+          variableIsAvailable(variable, sources, stations)
+        );
+      });
+      const next = { ...current };
+      if (sources.length) next.sources = sources;
+      else delete next.sources;
+      if (stations.length) next.stations = stations;
+      else delete next.stations;
+      if (variables.length) next.variables = variables;
+      else delete next.variables;
+      return next;
+    });
+  }
+
+  function updateStations(stations: string[]) {
+    setDraft((current) => {
+      const variables = (current.variables ?? []).filter((code) => {
+        const variable = catalogs?.variables.find((item) => item.code === code);
+        return (
+          variable !== undefined &&
+          variableIsAvailable(variable, current.sources ?? [], stations)
+        );
+      });
+      const next = { ...current };
+      delete next.site_code;
+      if (stations.length) next.stations = stations;
+      else delete next.stations;
+      if (variables.length) next.variables = variables;
+      else delete next.variables;
+      return next;
+    });
   }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setOpenSelect(null);
     const normalized = { ...draft };
     if (normalized.date) {
       delete normalized.start_date;
@@ -87,7 +195,17 @@ export function FilterPanel({
 
   function clear() {
     setDraft(emptyFilters());
+    setOpenSelect(null);
     onClear();
+  }
+
+  function setSelectOpen(
+    key: "sources" | "stations" | "variables",
+    open: boolean,
+  ) {
+    setOpenSelect((current) =>
+      open ? key : current === key ? null : current,
+    );
   }
 
   return (
@@ -95,128 +213,55 @@ export function FilterPanel({
       <summary>Filtros de observaciones</summary>
       <form onSubmit={apply}>
         <div className="filter-grid">
-          <label>
-            Fuente (código)
-            <select
-              value={draft.source ?? ""}
-              disabled={catalogsLoading || Boolean(catalogsError)}
-              onChange={(event) => {
-                const source = event.target.value;
-                setDraft((current) => {
-                  const next = { ...current };
-                  if (source) next.source = source;
-                  else delete next.source;
-                  delete next.site_code;
-                  if (
-                    next.variable &&
-                    !catalogs?.variables.some(
-                      (variable) =>
-                        variable.code === next.variable &&
-                        (!source || variable.source_code === source),
-                    )
-                  ) {
-                    delete next.variable;
-                  }
-                  return next;
-                });
-              }}
-            >
-              <option value="">Todas las fuentes</option>
-              {catalogs?.sources.map((source) => (
-                <option key={source.code} value={source.code}>
-                  {source.name} ({source.code})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Estación
-            <select
-              value={
-                draft.source && draft.site_code
-                  ? JSON.stringify([draft.source, draft.site_code])
-                  : ""
-              }
-              disabled={catalogsLoading || Boolean(catalogsError)}
-              onChange={(event) => {
-                const station = catalogs?.stations.find(
-                  (item) =>
-                    JSON.stringify([item.source_code, item.site_code]) ===
-                    event.target.value,
-                );
-                setDraft((current) => {
-                  const next = { ...current };
-                  if (station) {
-                    next.source = station.source_code;
-                    next.site_code = station.site_code;
-                  } else {
-                    delete next.site_code;
-                  }
-                  if (
-                    next.variable &&
-                    !catalogs?.variables.some(
-                      (variable) =>
-                        variable.code === next.variable &&
-                        (!next.source || variable.source_code === next.source),
-                    )
-                  ) {
-                    delete next.variable;
-                  }
-                  return next;
-                });
-              }}
-            >
-              <option value="">Todas las estaciones</option>
-              {catalogs?.stations
-                .filter(
-                  (station) =>
-                    !draft.source || station.source_code === draft.source,
-                )
-                .map((station) => (
-                  <option
-                    key={`${station.source_code}:${station.site_code}`}
-                    value={JSON.stringify([station.source_code, station.site_code])}
-                  >
-                    {station.site_name || station.site_code} ({station.site_code})
-                    {!draft.source &&
-                      ` — ${
-                        catalogs?.sources.find(
-                          (source) => source.code === station.source_code,
-                        )?.name ?? station.source_code
-                      }`}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Variable
-            <select
-              value={draft.variable ?? ""}
-              disabled={
-                catalogsLoading ||
-                Boolean(catalogsError) ||
-                variablesByCode.size === 0
-              }
-              onChange={(event) => setValue("variable", event.target.value)}
-            >
-              <option value="">Todas las variables</option>
-              {[...variablesByCode.values()]
-                .sort((left, right) =>
-                  left.name.localeCompare(right.name, "es"),
-                )
-                .map((variable) => (
-                  <option key={variable.code} value={variable.code}>
-                    {variable.name} ({variable.unit})
-                  </option>
-                ))}
-            </select>
-          </label>
+          <MultiSelect
+            label="Fuentes"
+            placeholder="Todas las fuentes"
+            options={sourceOptions}
+            selected={selectedSources}
+            open={openSelect === "sources"}
+            disabled={catalogsLoading || Boolean(catalogsError)}
+            onChange={updateSources}
+            onOpenChange={(open) => setSelectOpen("sources", open)}
+          />
+          <MultiSelect
+            label="Estaciones"
+            placeholder="Todas las estaciones"
+            options={stationOptions}
+            selected={selectedStations}
+            open={openSelect === "stations"}
+            disabled={catalogsLoading || Boolean(catalogsError)}
+            onChange={updateStations}
+            onOpenChange={(open) => setSelectOpen("stations", open)}
+          />
+          <MultiSelect
+            label="Variables"
+            placeholder="Todas las variables"
+            options={variableOptions}
+            selected={draft.variables ?? []}
+            open={openSelect === "variables"}
+            disabled={
+              catalogsLoading ||
+              Boolean(catalogsError) ||
+              availableVariables.length === 0
+            }
+            onChange={(variables) =>
+              setDraft((current) => {
+                const next = { ...current };
+                if (variables.length) next.variables = variables;
+                else delete next.variables;
+                return next;
+              })
+            }
+            onOpenChange={(open) => setSelectOpen("variables", open)}
+          />
           <label>
             Desde
             <input
               type="date"
               value={draft.start_date ?? ""}
-              onChange={(event) => setValue("start_date", event.target.value)}
+              onChange={(event) =>
+                setDateValue("start_date", event.target.value)
+              }
             />
           </label>
           <label>
@@ -224,7 +269,7 @@ export function FilterPanel({
             <input
               type="date"
               value={draft.end_date ?? ""}
-              onChange={(event) => setValue("end_date", event.target.value)}
+              onChange={(event) => setDateValue("end_date", event.target.value)}
             />
           </label>
           <div className="date-shortcuts" aria-label="Atajos de fechas">
@@ -261,8 +306,10 @@ export function FilterPanel({
           </div>
         </div>
         <p className="filter-note">
-          Las variables se obtienen del catálogo disponible y se envían por su
-          código canónico. Las fechas se envían como ISO (AAAA-MM-DD).
+          Fuentes, estaciones y variables se pueden seleccionar en conjunto. Las
+          estaciones se identifican junto con su fuente y las variables se
+          limitan a las disponibles para la selección actual. Las fechas se
+          envían como ISO (AAAA-MM-DD).
         </p>
         {catalogsLoading && (
           <p className="filter-note" role="status">

@@ -50,3 +50,5 @@ docker compose -f docker-compose.yml -f frontend/docker-compose.yml down
 ```
 
 El frontend/API actuales no implementan autenticación ni autorización. Ejecutarlos solo en desarrollo local; **no publicar ni exponer la aplicación o los datos privados** antes de restringirlos en el backend.
+
+La base local persiste en un volumen Docker y los archivos en `storage/`, fuera de Git. Detener Compose con `down` conserva los datos; no usar `down -v` salvo que se quiera borrar el volumen. Alembic actualiza el esquema, no reemplaza un backup ni transfiere datos a producción. El procedimiento de respaldo, restauración y despliegue está en [backend/README.md](backend/README.md).

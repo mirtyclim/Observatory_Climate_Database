@@ -83,14 +83,22 @@ function isObservationCatalogs(value: unknown): value is ObservationCatalogs {
       (variable) =>
         typeof variable === "object" &&
         variable !== null &&
-        "source_code" in variable &&
-        typeof variable.source_code === "string" &&
         "code" in variable &&
         typeof variable.code === "string" &&
         "name" in variable &&
         typeof variable.name === "string" &&
         "unit" in variable &&
-        typeof variable.unit === "string",
+        typeof variable.unit === "string" &&
+        "availability" in variable &&
+        Array.isArray(variable.availability) &&
+        variable.availability.every((item: unknown) =>
+            typeof item === "object" &&
+            item !== null &&
+            "source_code" in item &&
+            typeof item.source_code === "string" &&
+            "site_code" in item &&
+            (typeof item.site_code === "string" || item.site_code === null),
+        ),
     )
   );
 }

@@ -260,16 +260,23 @@ export interface components {
             /** Error Type */
             type: string;
         };
-        /** VariableOption */
-        VariableOption: {
+        /** VariableAvailability */
+        VariableAvailability: {
             /** Source Code */
             source_code: string;
+            /** Site Code */
+            site_code: string | null;
+        };
+        /** VariableOption */
+        VariableOption: {
             /** Code */
             code: string;
             /** Name */
             name: string;
             /** Unit */
             unit: string;
+            /** Availability */
+            availability: components["schemas"]["VariableAvailability"][];
         };
     };
     responses: never;
@@ -380,12 +387,14 @@ export interface operations {
     download_observations_csv_api_v1_observations_export_csv_get: {
         parameters: {
             query?: {
-                /** @description Código de la fuente. Texto, por ejemplo: ledesma. */
-                source?: string | null;
+                /** @description Código de fuente, por ejemplo: ledesma. Se puede repetir para seleccionar varias fuentes. */
+                source?: string[] | null;
                 /** @description Código del sitio tal como lo informa la fuente. Texto, por ejemplo: 1101. */
                 site_code?: string | null;
-                /** @description Código canónico exacto seleccionado del catálogo de variables. Texto, por ejemplo: daily_air_temperature_minimum. */
-                variable?: string | null;
+                /** @description Identidad de estación como un par JSON [código_fuente, código_estación], por ejemplo: ["ledesma","1101"]. Se puede repetir para seleccionar estaciones de distintas fuentes sin confundir códigos coincidentes. */
+                station?: string[] | null;
+                /** @description Código canónico exacto seleccionado del catálogo de variables. Por ejemplo: daily_air_temperature_minimum. Se puede repetir para seleccionar varias variables. */
+                variable?: string[] | null;
                 /** @description Fecha exacta en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-24. No combinar con start_date ni end_date. */
                 date?: string | null;
                 /** @description Inicio inclusivo del rango en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-01. */
@@ -424,12 +433,14 @@ export interface operations {
     download_observations_json_api_v1_observations_export_json_get: {
         parameters: {
             query?: {
-                /** @description Código de la fuente. Texto, por ejemplo: ledesma. */
-                source?: string | null;
+                /** @description Código de fuente, por ejemplo: ledesma. Se puede repetir para seleccionar varias fuentes. */
+                source?: string[] | null;
                 /** @description Código del sitio tal como lo informa la fuente. Texto, por ejemplo: 1101. */
                 site_code?: string | null;
-                /** @description Código canónico exacto seleccionado del catálogo de variables. Texto, por ejemplo: daily_air_temperature_minimum. */
-                variable?: string | null;
+                /** @description Identidad de estación como un par JSON [código_fuente, código_estación], por ejemplo: ["ledesma","1101"]. Se puede repetir para seleccionar estaciones de distintas fuentes sin confundir códigos coincidentes. */
+                station?: string[] | null;
+                /** @description Código canónico exacto seleccionado del catálogo de variables. Por ejemplo: daily_air_temperature_minimum. Se puede repetir para seleccionar varias variables. */
+                variable?: string[] | null;
                 /** @description Fecha exacta en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-24. No combinar con start_date ni end_date. */
                 date?: string | null;
                 /** @description Inicio inclusivo del rango en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-01. */
@@ -468,12 +479,14 @@ export interface operations {
     download_observations_xlsx_api_v1_observations_export_xlsx_get: {
         parameters: {
             query?: {
-                /** @description Código de la fuente. Texto, por ejemplo: ledesma. */
-                source?: string | null;
+                /** @description Código de fuente, por ejemplo: ledesma. Se puede repetir para seleccionar varias fuentes. */
+                source?: string[] | null;
                 /** @description Código del sitio tal como lo informa la fuente. Texto, por ejemplo: 1101. */
                 site_code?: string | null;
-                /** @description Código canónico exacto seleccionado del catálogo de variables. Texto, por ejemplo: daily_air_temperature_minimum. */
-                variable?: string | null;
+                /** @description Identidad de estación como un par JSON [código_fuente, código_estación], por ejemplo: ["ledesma","1101"]. Se puede repetir para seleccionar estaciones de distintas fuentes sin confundir códigos coincidentes. */
+                station?: string[] | null;
+                /** @description Código canónico exacto seleccionado del catálogo de variables. Por ejemplo: daily_air_temperature_minimum. Se puede repetir para seleccionar varias variables. */
+                variable?: string[] | null;
                 /** @description Fecha exacta en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-24. No combinar con start_date ni end_date. */
                 date?: string | null;
                 /** @description Inicio inclusivo del rango en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-01. */
@@ -512,12 +525,14 @@ export interface operations {
     list_observations_api_v1_observations_get: {
         parameters: {
             query?: {
-                /** @description Código de la fuente. Texto, por ejemplo: ledesma. */
-                source?: string | null;
+                /** @description Código de fuente, por ejemplo: ledesma. Se puede repetir para seleccionar varias fuentes. */
+                source?: string[] | null;
                 /** @description Código del sitio tal como lo informa la fuente. Texto, por ejemplo: 1101. */
                 site_code?: string | null;
-                /** @description Código canónico exacto seleccionado del catálogo de variables. Texto, por ejemplo: daily_air_temperature_minimum. */
-                variable?: string | null;
+                /** @description Identidad de estación como un par JSON [código_fuente, código_estación], por ejemplo: ["ledesma","1101"]. Se puede repetir para seleccionar estaciones de distintas fuentes sin confundir códigos coincidentes. */
+                station?: string[] | null;
+                /** @description Código canónico exacto seleccionado del catálogo de variables. Por ejemplo: daily_air_temperature_minimum. Se puede repetir para seleccionar varias variables. */
+                variable?: string[] | null;
                 /** @description Fecha exacta en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-24. No combinar con start_date ni end_date. */
                 date?: string | null;
                 /** @description Inicio inclusivo del rango en formato ISO AAAA-MM-DD, por ejemplo: 2026-05-01. */

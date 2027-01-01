@@ -12,11 +12,16 @@ class StationOption(BaseModel):
     site_name: str | None
 
 
-class VariableOption(BaseModel):
+class VariableAvailability(BaseModel):
     source_code: str
+    site_code: str | None
+
+
+class VariableOption(BaseModel):
     code: str
     name: str
     unit: str
+    availability: list[VariableAvailability]
 
 
 class ObservationCatalogsResponse(BaseModel):
