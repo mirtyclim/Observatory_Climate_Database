@@ -32,3 +32,4 @@ build/
 
 # Uploaded source documents and derived data
 storage/
+/backend/notebook/name_norm/files/

@@ -19,6 +19,8 @@ class ObservationResponse(BaseModel):
     variable_code: str
     variable_name: str
     observation_date: date
+    observation_year: int
+    observation_month: int
     value: float | None
     value_status: str
     unit: str

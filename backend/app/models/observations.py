@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     Boolean,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -155,6 +156,14 @@ class Observation(Base):
     period_kind: Mapped[str] = mapped_column(String(30), nullable=False)
     period_label: Mapped[str | None] = mapped_column(String(100))
     observation_date: Mapped[date | None] = mapped_column(Date)
+    observation_year: Mapped[int | None] = mapped_column(
+        Integer,
+        Computed("EXTRACT(YEAR FROM observation_date)::integer", persisted=True),
+    )
+    observation_month: Mapped[int | None] = mapped_column(
+        Integer,
+        Computed("EXTRACT(MONTH FROM observation_date)::integer", persisted=True),
+    )
     value: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
     raw_value: Mapped[str | None] = mapped_column(Text)
     value_status: Mapped[str] = mapped_column(String(30), nullable=False)

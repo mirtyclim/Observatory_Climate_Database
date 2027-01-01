@@ -2,7 +2,7 @@
 
 ## 1. Introducción y objetivos
 
-Este documento define el modelo relacional objetivo para las 17 tablas del Observatorio Climático, con PostgreSQL y PostGIS. El MVP ya implementa un subconjunto inicial con SQLAlchemy y Alembic: fuentes, documentos, lotes, variables, alias y observaciones versionadas. El resto del modelo sigue siendo una propuesta; las decisiones pendientes al final deben resolverse antes de ampliar esas tablas.
+Este documento define el modelo relacional objetivo para las 17 tablas del Observatorio Climático, con PostgreSQL y PostGIS. El MVP ya implementa un subconjunto inicial con SQLAlchemy y Alembic: fuentes, documentos, lotes, variables, alias y observaciones versionadas. El MVP también conserva año y mes calendario como columnas generadas desde la fecha de cada observación. El resto del modelo sigue siendo una propuesta; las decisiones pendientes al final deben resolverse antes de ampliar esas tablas.
 
 ## 2. Alcance del MVP y visión futura
 
