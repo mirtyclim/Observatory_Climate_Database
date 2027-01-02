@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
     storage_root: Path = PROJECT_ROOT / "storage"
+    viewer_allow_internal_sources: bool | None = None
+    climogram_min_coverage_pct: float = 80.0
+
+    @property
+    def allow_internal_publication(self) -> bool:
+        if self.viewer_allow_internal_sources is not None:
+            return self.viewer_allow_internal_sources
+        return self.app_env.lower() == "development"
 
     postgres_db: str = "observatorio_climatico"
     postgres_user: str = "observatorio_app"

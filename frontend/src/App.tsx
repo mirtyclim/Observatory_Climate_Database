@@ -1,24 +1,30 @@
 import { NavLink, Route, Routes } from "react-router-dom";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { AboutPage } from "./pages/AboutPage";
 import { DataPage } from "./pages/DataPage";
+import { SourcesPage } from "./pages/SourcesPage";
+import { ViewerPage } from "./pages/ViewerPage";
 
 export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Base de Datos Climática de Jujuy">
+        <NavLink className="brand" to="/" aria-label="Base de Datos Climática de Jujuy">
           <span className="brand-mark" aria-hidden="true">
-            BC
+            OC
           </span>
           <span>
-            <strong>Base de Datos Climática</strong>
+            <strong>Observatorio Climático</strong>
             <small>Provincia de Jujuy</small>
           </span>
-        </a>
+        </NavLink>
         <nav aria-label="Navegación principal">
           <NavLink to="/" end>
-            Datos
+            Base de datos
           </NavLink>
+          <NavLink to="/visor">Visor</NavLink>
+          <NavLink to="/fuentes">Fuentes</NavLink>
+          <NavLink to="/acerca">Acerca de</NavLink>
         </nav>
         <ThemeToggle />
         <span className="read-only-badge">Solo lectura</span>
@@ -29,11 +35,14 @@ export default function App() {
       </div>
       <Routes>
         <Route path="/" element={<DataPage />} />
+        <Route path="/visor" element={<ViewerPage />} />
+        <Route path="/fuentes" element={<SourcesPage />} />
+        <Route path="/acerca" element={<AboutPage />} />
         <Route path="*" element={<DataPage />} />
       </Routes>
       <footer>
-        <span>Base de Datos Climática de Jujuy</span>
-        <span>Consulta de observaciones normalizadas</span>
+        <span>Observatorio Climático de Jujuy</span>
+        <span>Base de datos y visor de observaciones normalizadas</span>
       </footer>
     </div>
   );

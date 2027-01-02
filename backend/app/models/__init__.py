@@ -4,6 +4,8 @@ from app.models.observations import (
     IngestionBatch,
     Observation,
     SourceDocument,
+    Station,
+    StationIdentifier,
     Variable,
     VariableAlias,
 )
@@ -13,6 +15,8 @@ __all__ = [
     "IngestionBatch",
     "Observation",
     "SourceDocument",
+    "Station",
+    "StationIdentifier",
     "Variable",
     "VariableAlias",
 ]

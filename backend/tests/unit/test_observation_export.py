@@ -160,22 +160,22 @@ def test_csv_export_is_downloadable_and_preserves_numeric_values(monkeypatch) ->
     assert content.startswith("\ufeff")
     rows = list(csv.reader(StringIO(content.lstrip("\ufeff"))))
     assert rows[0] == [
-        "source",
-        "site_name",
-        "finca",
-        "sector",
         "date",
         "observation_year",
         "observation_month",
         "period_kind",
+        "source",
+        "site_name",
+        "finca",
+        "sector",
         "variable",
         "value",
         "unit",
         "value_status",
     ]
-    assert rows[1][1].startswith("'=")
+    assert rows[1][5].startswith("'=")
     assert rows[1][9] == "-0.25"
-    assert rows[1][5:7] == ["2026", "5"]
+    assert rows[1][1:3] == ["2026", "5"]
     assert "id" not in rows[0]
     assert "source_name" not in rows[0]
     assert "site_code" not in rows[0]
@@ -240,11 +240,11 @@ def test_xlsx_export_escapes_formula_like_text(monkeypatch) -> None:
         object(), ObservationFilters()
     )
     sheet = load_workbook(BytesIO(content), data_only=False).active
-    assert sheet["B2"].value == "'=HYPERLINK(\"https://example.test\")"
+    assert sheet["F2"].value == "'=HYPERLINK(\"https://example.test\")"
     assert sheet["J2"].value == -0.25
-    assert sheet["E2"].value.date() == date(2026, 5, 24)
-    assert sheet["F2"].value == 2026
-    assert sheet["G2"].value == 5
+    assert sheet["A2"].value.date() == date(2026, 5, 24)
+    assert sheet["B2"].value == 2026
+    assert sheet["C2"].value == 5
     assert sheet.max_column == 12
     assert "period_label" not in [cell.value for cell in sheet[1]]
     assert "id" not in [cell.value for cell in sheet[1]]
@@ -276,19 +276,19 @@ def test_wide_csv_keeps_units_status_and_sources_separate(monkeypatch) -> None:
     rows = list(csv.reader(StringIO(content.lstrip("\ufeff"))))
 
     assert rows[0][:8] == [
-        "source",
-        "site_name",
-        "finca",
-        "sector",
         "date",
         "observation_year",
         "observation_month",
         "period_kind",
+        "source",
+        "site_name",
+        "finca",
+        "sector",
     ]
     assert "daily_air_temperature_minimum [degC]" in rows[0]
     assert "daily_precipitation [mm]" in rows[0]
-    assert rows[1][0] == "ledesma"
-    assert rows[2][0] == "other"
+    assert rows[1][4] == "ledesma"
+    assert rows[2][4] == "other"
     assert "1101" not in rows[0]
     assert "-0.25" in rows[1]
     assert "1.5" in rows[1]

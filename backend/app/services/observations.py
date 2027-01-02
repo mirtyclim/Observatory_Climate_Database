@@ -144,14 +144,14 @@ def _safe_text(value: str | None) -> str:
 
 def _export_headers() -> list[str]:
     return [
-        "source",
-        "site_name",
-        "finca",
-        "sector",
         "date",
         "observation_year",
         "observation_month",
         "period_kind",
+        "source",
+        "site_name",
+        "finca",
+        "sector",
         "variable",
         "value",
         "unit",
@@ -161,14 +161,14 @@ def _export_headers() -> list[str]:
 
 def _export_row(item: ObservationResponse) -> list[str | date | int | float | None]:
     return [
-        _safe_text(item.source_code),
-        _safe_text(item.source_site_name),
-        _safe_text(item.source_context.get("Finca")),
-        _safe_text(item.source_context.get("Sector")),
         item.observation_date,
         item.observation_year,
         item.observation_month,
         _safe_text(item.period_kind),
+        _safe_text(item.source_code),
+        _safe_text(item.source_site_name),
+        _safe_text(item.source_context.get("Finca")),
+        _safe_text(item.source_context.get("Sector")),
         _safe_text(item.variable_code),
         item.value,
         _safe_text(item.unit),
@@ -244,14 +244,14 @@ def _wide_row_values(
     variable_codes: list[str],
 ) -> list[str | date | int | float | None]:
     values: list[str | date | int | float | None] = [
-        _safe_text(row.source),
-        _safe_text(row.site_name),
-        _safe_text(row.finca),
-        _safe_text(row.sector),
         row.observation_date,
         row.observation_year,
         row.observation_month,
         _safe_text(row.period_kind),
+        _safe_text(row.source),
+        _safe_text(row.site_name),
+        _safe_text(row.finca),
+        _safe_text(row.sector),
     ]
     for code in variable_codes:
         values.append(row.values.get(code))
@@ -262,14 +262,14 @@ def _wide_row_values(
 def _wide_json_rows(rows: list[_WideRow]) -> list[dict[str, object]]:
     return [
         {
-            "source": row.source,
-            "site_name": row.site_name,
-            "finca": row.finca,
-            "sector": row.sector,
             "date": row.observation_date.isoformat(),
             "observation_year": row.observation_year,
             "observation_month": row.observation_month,
             "period_kind": row.period_kind,
+            "source": row.source,
+            "site_name": row.site_name,
+            "finca": row.finca,
+            "sector": row.sector,
             "values": row.values,
             "units": row.units,
             "value_status": row.statuses,
@@ -353,14 +353,14 @@ def export_observations_xlsx(
     worksheet.freeze_panes = "A2"
     worksheet.auto_filter.ref = worksheet.dimensions
     for column, width in {
-        "A": 16,
-        "B": 28,
-        "C": 22,
-        "D": 24,
-        "E": 14,
-        "F": 18,
-        "G": 20,
-        "H": 16,
+        "A": 14,
+        "B": 18,
+        "C": 20,
+        "D": 16,
+        "E": 16,
+        "F": 28,
+        "G": 22,
+        "H": 24,
         "I": 36,
         "J": 14,
         "K": 12,
