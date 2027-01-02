@@ -7,7 +7,7 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import {
   ApiError,
   fetchObservationCatalogs,
@@ -18,9 +18,7 @@ import {
 import {
   decodeStationIdentity,
   encodeStationIdentity,
-  filtersToSearchParams,
-  readDateOrder,
-  readFilters,
+  type DateOrder,
   type ObservationFilters,
 } from "../api/filters";
 import { DownloadPanel } from "../components/DownloadPanel";
@@ -89,30 +87,38 @@ function permissionMessage(error: unknown): string | undefined {
   return undefined;
 }
 
+interface DataPageLocationState {
+  initialFilters?: ObservationFilters;
+  autoSearch?: boolean;
+}
+
 export function DataPage() {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showDownload, setShowDownload] = useState(false);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [catalogNotice, setCatalogNotice] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
-  const filters = useMemo(
-    () => readFilters(searchParams.toString()),
-    [searchParams],
+  const handoff = (location.state as DataPageLocationState | null) ?? null;
+  const [filters, setFilters] = useState<ObservationFilters>(
+    () => handoff?.initialFilters ?? {},
   );
-  const dateOrder = useMemo(
-    () => readDateOrder(searchParams.toString()),
-    [searchParams],
-  );
-  const requestedLimit = Number(searchParams.get("limit"));
-  const requestedOffset = Number(searchParams.get("offset"));
-  const limit =
-    Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 10000
-      ? requestedLimit
-      : PAGE_SIZE;
-  const offset =
-    Number.isInteger(requestedOffset) && requestedOffset >= 0
-      ? requestedOffset
-      : 0;
+  const [dateOrder, setDateOrder] = useState<DateOrder>("desc");
+  const limit = PAGE_SIZE;
+  const [offset, setOffset] = useState(0);
+  const [hasSearched, setHasSearched] = useState(() => Boolean(handoff?.autoSearch));
+
+  useEffect(() => {
+    if (handoff?.initialFilters || handoff?.autoSearch) {
+      window.history.replaceState({}, "");
+    }
+  }, [handoff]);
+
+  useEffect(() => {
+    if (searchParams.toString()) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const catalogsQuery = useQuery({
     queryKey: ["observation-catalogs"],
@@ -122,6 +128,7 @@ export function DataPage() {
     queryKey: ["observations", filters, dateOrder, limit, offset],
     queryFn: ({ signal }) =>
       fetchObservations({ ...filters, date_order: dateOrder, limit, offset }, signal),
+    enabled: hasSearched,
   });
 
   useEffect(() => {
@@ -168,10 +175,11 @@ export function DataPage() {
         "Se actualizaron los filtros de variables al código canónico disponible.",
       );
     }
-    setSearchParams(filtersToSearchParams(next, undefined, dateOrder));
-  }, [catalogsQuery.data, dateOrder, filters, setSearchParams]);
-  const items = observationsQuery.data?.items ?? [];
-  const total = observationsQuery.data?.total ?? 0;
+    setFilters(next);
+    setOffset(0);
+  }, [catalogsQuery.data, filters]);
+  const items = hasSearched ? (observationsQuery.data?.items ?? []) : [];
+  const total = hasSearched ? (observationsQuery.data?.total ?? 0) : 0;
 
   const contextColumns = useMemo(() => {
     const keys = new Set<string>();
@@ -263,7 +271,7 @@ export function DataPage() {
         ),
       },
     ],
-    [contextColumns, dateOrder, filters, limit, setSearchParams],
+    [contextColumns, dateOrder],
   );
 
   const table = useReactTable({
@@ -282,15 +290,21 @@ export function DataPage() {
 
   function applyFilters(next: ObservationFilters) {
     setCatalogNotice("");
-    setSearchParams(filtersToSearchParams(next, undefined, dateOrder));
+    setFilters(next);
+    setOffset(0);
+    setHasSearched(true);
+  }
+
+  function clearFilters() {
+    setCatalogNotice("");
+    setFilters({});
+    setOffset(0);
+    setShowDownload(false);
+    setHasSearched(false);
   }
 
   function changePage(pageIndex: number) {
-    const next = filtersToSearchParams(filters, {
-      limit,
-      offset: Math.max(0, pageIndex * limit),
-    }, dateOrder);
-    setSearchParams(next);
+    setOffset(Math.max(0, pageIndex * limit));
   }
 
   async function copyLink() {
@@ -374,7 +388,7 @@ export function DataPage() {
           <button
             className="button button-primary"
             onClick={() => setShowDownload(true)}
-            disabled={observationsQuery.isPending || total === 0}
+            disabled={!hasSearched || observationsQuery.isPending || total === 0}
           >
             Descargar
           </button>
@@ -391,7 +405,7 @@ export function DataPage() {
           }
           onRetryCatalogs={() => void catalogsQuery.refetch()}
           onApply={applyFilters}
-          onClear={() => applyFilters({})}
+          onClear={clearFilters}
         />
 
         <section className="results-section" aria-labelledby="results-title">
@@ -404,11 +418,13 @@ export function DataPage() {
           <div>
             <h2 id="results-title">Resultados</h2>
             <p className="result-count" aria-live="polite">
-              {observationsQuery.isPending
-                ? "Cargando registros…"
-                : observationsQuery.isError
-                  ? "Total no disponible"
-                  : `${total.toLocaleString("es-AR")} registros`}
+              {!hasSearched
+                ? "Sin búsqueda activa"
+                : observationsQuery.isPending
+                  ? "Cargando registros…"
+                  : observationsQuery.isError
+                    ? "Total no disponible"
+                    : `${total.toLocaleString("es-AR")} registros`}
             </p>
           </div>
           <div className="active-filters" aria-label="Filtros activos">
@@ -446,7 +462,16 @@ export function DataPage() {
           </details>
         </div>
 
-        {observationsQuery.isPending ? (
+        {!hasSearched ? (
+          <div className="empty-state">
+            <h3>Aplicá un filtro para consultar observaciones</h3>
+            <p>
+              Seleccioná fuentes, estaciones, variables o fechas y hacé clic en
+              “Aplicar filtros”. También podés pulsar “Aplicar filtros” sin
+              selecciones para ver todos los registros.
+            </p>
+          </div>
+        ) : observationsQuery.isPending ? (
           <div className="table-skeleton" aria-label="Cargando observaciones">
             <div />
             <div />
@@ -471,7 +496,7 @@ export function DataPage() {
           <div className="empty-state">
             <h3>No hay observaciones para estos filtros</h3>
             <p>Probá quitar filtros para consultar otros registros.</p>
-            <button className="button button-primary" onClick={() => applyFilters({})}>
+            <button className="button button-primary" onClick={clearFilters}>
               Limpiar filtros
             </button>
           </div>
@@ -510,13 +535,8 @@ export function DataPage() {
                                   onClick={() => {
                                     const nextOrder =
                                       dateOrder === "desc" ? "asc" : "desc";
-                                    setSearchParams(
-                                      filtersToSearchParams(
-                                        filters,
-                                        { limit, offset: 0 },
-                                        nextOrder,
-                                      ),
-                                    );
+                                    setDateOrder(nextOrder);
+                                    setOffset(0);
                                   }}
                                 >
                                   Fecha{" "}

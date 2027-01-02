@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
+from geoalchemy2 import Geography
 from sqlalchemy import (
     Boolean,
     Computed,
@@ -32,6 +33,9 @@ class DataSource(Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     code: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    publication_level: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="internal", server_default=text("'internal'")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -171,6 +175,63 @@ class Observation(Base):
     raw_unit: Mapped[str | None] = mapped_column(String(30))
     canonical_unit: Mapped[str | None] = mapped_column(String(30))
     source_location: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Station(Base):
+    __tablename__ = "stations"
+    __table_args__ = (
+        Index("ix_stations_location", "location", postgresql_using="gist"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str | None] = mapped_column(Text)
+    station_type: Mapped[str | None] = mapped_column(String(50))
+    location: Mapped[Any | None] = mapped_column(
+        Geography(geometry_type="POINT", srid=4326, spatial_index=False),
+        nullable=True,
+    )
+    location_status: Mapped[str | None] = mapped_column(String(30))
+    location_source: Mapped[str | None] = mapped_column(Text)
+    publication_level: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="internal", server_default=text("'internal'")
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class StationIdentifier(Base):
+    __tablename__ = "station_identifiers"
+    __table_args__ = (
+        UniqueConstraint(
+            "data_source_id",
+            "external_code",
+            name="uq_station_identifiers_source_code",
+        ),
+        Index("ix_station_identifiers_station_id", "station_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    station_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("stations.id"), nullable=False
+    )
+    data_source_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("data_sources.id"), nullable=False
+    )
+    external_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    display_name: Mapped[str | None] = mapped_column(Text)
+    source_metadata: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
